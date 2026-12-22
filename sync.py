@@ -33,38 +33,46 @@ MIRROR_SOURCE_URL_TEMPLATE = os.environ.get(
 )
 
 BOOTSTRAP_VERSION = Version("0.0.0")
+PRE_TAG_MAP = {"a": "alpha", "b": "beta", "rc": "rc"}
 
 
 def main() -> None:
     current_version = read_current_version()
     maybe_publish_current_tag(current_version)
-    versions = find_new_versions(current_version)
-    if not versions:
-        print("No new stable releases to mirror.")
+    stable_versions, prerelease_versions = find_new_versions(current_version)
+    if not stable_versions and not prerelease_versions:
+        print("No new releases to mirror.")
         return
 
-    for index, version in enumerate(versions):
-        full_tag_name = version_tag_names(version)[-1]
-        if remote_tag_exists(full_tag_name):
-            print(f"Skipping existing tag {full_tag_name}.")
+    for index, version in enumerate(stable_versions):
+        full_tag = full_tag_name(version)
+        if remote_tag_exists(full_tag):
+            print(f"Skipping existing tag {full_tag}.")
             continue
 
         changed_paths = update_files(version)
         if not changed_paths:
-            print(f"No file changes for {full_tag_name}; skipping.")
+            print(f"No file changes for {full_tag}; skipping.")
             continue
 
         git(["add", *changed_paths])
-        git(["commit", "-m", f"🔄 chore: mirror {PACKAGE_NAME} {full_tag_name}"])
-        publish_tag_set_and_release(
+        git(["commit", "-m", f"🔄 chore: mirror {PACKAGE_NAME} {full_tag}"])
+        publish_stable_tag_set_and_release(
             version,
             push_head=True,
-            latest=index == len(versions) - 1,
+            latest=index == len(stable_versions) - 1,
         )
 
+    for version in prerelease_versions:
+        full_tag = full_tag_name(version)
+        if remote_tag_exists(full_tag):
+            print(f"Skipping existing prerelease tag {full_tag}.")
+            continue
+        publish_prerelease_tag_and_release(version)
 
-def read_current_version() -> Version:
-    with PYPROJECT.open("rb") as handle:
+
+def read_current_version(pyproject_path: Path = PYPROJECT) -> Version:
+    with pyproject_path.open("rb") as handle:
         pyproject = tomllib.load(handle)
 
     requirement = Requirement(pyproject["project"]["dependencies"][0])
@@ -74,28 +82,63 @@ def read_current_version() -> Version:
     return Version(specifier.version)
 
 
-def find_new_versions(current_version: Version) -> list[Version]:
+def is_active_release(files: list[dict]) -> bool:
+    return bool(files) and any(not item.get("yanked", False) for item in files)
+
+
+def is_supported_prerelease(version: Version) -> bool:
+    return (
+        version.is_prerelease
+        and not version.is_devrelease
+        and not version.is_postrelease
+        and len(version.release) == 3
+        and version.pre is not None
+        and version.pre[0] in PRE_TAG_MAP
+    )
+
+
+def find_new_versions(
+    current_version: Version,
+    *,
+    fetcher=None,
+    tag_exists=None,
+) -> tuple[list[Version], list[Version]]:
+    fetch = fetcher or fetch_text
+    exists = tag_exists or remote_tag_exists
     try:
-        payload = json.loads(fetch_text(PYPI_JSON_URL))
+        payload = json.loads(fetch(PYPI_JSON_URL))
     except HTTPError as error:
         if error.code == 404 and current_version == BOOTSTRAP_VERSION:
             print(f"{PACKAGE_NAME} is not on PyPI yet; bootstrap state unchanged.")
-            return []
+            return [], []
         raise
 
-    versions = []
-    for raw_version in payload["releases"]:
-        version = Version(raw_version)
-        if version <= current_version or version.is_prerelease:
+    stable: list[Version] = []
+    prereleases: list[Version] = []
+    for raw_version, files in payload.get("releases", {}).items():
+        if not is_active_release(files):
             continue
-        versions.append(version)
-    return sorted(versions)
+        version = Version(raw_version)
+        if version.is_devrelease or version.is_postrelease or len(version.release) != 3:
+            continue
+        if version.is_prerelease:
+            if is_supported_prerelease(version) and not exists(full_tag_name(version)):
+                prereleases.append(version)
+        elif version > current_version and not exists(full_tag_name(version)):
+            stable.append(version)
+    return sorted(stable), sorted(prereleases)
 
 
-def update_files(version: Version) -> tuple[str, ...]:
+def update_files(
+    version: Version,
+    *,
+    pyproject_path: Path = PYPROJECT,
+    readme_path: Path = README,
+) -> tuple[str, ...]:
     changed_paths: list[str] = []
+    tag = full_tag_name(version)
 
-    pyproject_before = PYPROJECT.read_text()
+    pyproject_before = pyproject_path.read_text(encoding="utf-8")
     pyproject_after = replace_exact(
         pyproject_before,
         r'(?m)^version = ".*"$',
@@ -107,19 +150,19 @@ def update_files(version: Version) -> tuple[str, ...]:
         f'"{PACKAGE_NAME}=={version}"',
     )
     if pyproject_after != pyproject_before:
-        PYPROJECT.write_text(pyproject_after)
-        changed_paths.append(PYPROJECT.name)
+        pyproject_path.write_text(pyproject_after, encoding="utf-8")
+        changed_paths.append(pyproject_path.name)
 
-    readme_before = README.read_text()
+    readme_before = readme_path.read_text(encoding="utf-8")
     readme_after = replace_exact(
         readme_before,
-        r"rev: v\d+\.\d+\.\d+",
-        f"rev: v{version}",
+        r"rev: v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?",
+        f"rev: {tag}",
         allow_multiple=True,
     )
     if readme_after != readme_before:
-        README.write_text(readme_after)
-        changed_paths.append(README.name)
+        readme_path.write_text(readme_after, encoding="utf-8")
+        changed_paths.append(readme_path.name)
 
     return tuple(changed_paths)
 
@@ -146,12 +189,12 @@ def maybe_publish_current_tag(current_version: Version) -> None:
         print(f"Skipping current-tag bootstrap because remote {REMOTE_NAME!r} is not configured.")
         return
 
-    full_tag_name = version_tag_names(current_version)[-1]
-    if remote_tag_exists(full_tag_name):
+    full_tag = full_tag_name(current_version)
+    if remote_tag_exists(full_tag):
         return
 
-    print(f"Publishing missing mirror tag {full_tag_name} for current repository state.")
-    publish_tag_set_and_release(current_version, push_head=False, latest=True)
+    print(f"Publishing missing mirror tag {full_tag} for current repository state.")
+    publish_stable_tag_set_and_release(current_version, push_head=False, latest=True)
 
 
 def remote_tag_exists(tag_name: str) -> bool:
@@ -179,9 +222,23 @@ def remote_tag_exists(tag_name: str) -> bool:
     raise RuntimeError(result.stderr.strip() or f"git ls-remote failed for {tag_name}")
 
 
-def version_tag_names(version: Version) -> tuple[str, str, str]:
+def full_tag_name(version: Version) -> str:
     if len(version.release) != 3:
         raise RuntimeError(f"Expected a three-part release version, got {version}.")
+    major, minor, patch = version.release
+    base = f"v{major}.{minor}.{patch}"
+    if version.is_prerelease:
+        if not is_supported_prerelease(version):
+            raise RuntimeError(f"Unsupported prerelease version: {version}")
+        assert version.pre is not None
+        pre_kind, pre_num = version.pre
+        return f"{base}-{PRE_TAG_MAP[pre_kind]}.{pre_num}"
+    return base
+
+
+def version_tag_names(version: Version) -> tuple[str, str, str]:
+    if len(version.release) != 3 or version.is_prerelease:
+        raise RuntimeError(f"Expected a stable three-part release version, got {version}.")
 
     major, minor, patch = version.release
     return (
@@ -191,7 +248,7 @@ def version_tag_names(version: Version) -> tuple[str, str, str]:
     )
 
 
-def publish_tag_set_and_release(
+def publish_stable_tag_set_and_release(
     version: Version,
     *,
     push_head: bool,
@@ -230,6 +287,40 @@ def publish_tag_set_and_release(
     run(release_cmd)
 
 
+def publish_prerelease_tag_and_release(version: Version) -> None:
+    full_tag = full_tag_name(version)
+    original_ref = git_output(["symbolic-ref", "--short", "HEAD"])
+    original_sha = git_output(["rev-parse", "HEAD"])
+    try:
+        git(["checkout", "--detach", original_sha])
+        changed_paths = update_files(version)
+        if not changed_paths:
+            print(f"No file changes for {full_tag}; skipping.")
+            return
+        git(["add", *changed_paths])
+        git(["commit", "-m", f"🔄 chore: mirror {PACKAGE_NAME} {full_tag}"])
+        git(["tag", full_tag])
+        git(["push", REMOTE_NAME, f"refs/tags/{full_tag}:refs/tags/{full_tag}"])
+        run(
+            [
+                "gh",
+                "release",
+                "create",
+                full_tag,
+                "--title",
+                full_tag,
+                "--notes",
+                f"Mirrors prerelease {PACKAGE_NAME} {version}: "
+                f"{MIRROR_SOURCE_URL_TEMPLATE.format(version=version)}",
+                "--prerelease",
+                "--latest=false",
+                "--verify-tag",
+            ]
+        )
+    finally:
+        git(["checkout", "--force", original_ref])
+
+
 def has_remote() -> bool:
     result = subprocess.run(
         ["git", "remote", "get-url", REMOTE_NAME],
@@ -243,6 +334,10 @@ def has_remote() -> bool:
 
 def git(args: list[str]) -> None:
     run(["git", *args])
+
+
+def git_output(args: list[str]) -> str:
+    return subprocess.check_output(["git", *args], cwd=ROOT, text=True).strip()
 
 
 def run(command: list[str]) -> None:

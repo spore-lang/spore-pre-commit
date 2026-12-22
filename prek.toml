@@ -45,6 +45,15 @@ hooks = [
     files = "^\\.pre-commit-hooks\\.yaml$",
     pass_filenames = false,
   },
+  {
+    id = "sync-tests",
+    name = "sync unit tests",
+    entry = "python -I -B -m unittest discover -s . -p test_sync.py",
+    language = "python",
+    additional_dependencies = ["packaging==26.0"],
+    files = "^(sync|test_sync)\\.py$",
+    pass_filenames = false,
+  },
 ]
 
 [[repos]]
