@@ -48,10 +48,9 @@ hooks = [
   {
     id = "sync-tests",
     name = "sync unit tests",
-    entry = "python -I -B -m unittest discover -s . -p test_sync.py",
-    language = "python",
-    additional_dependencies = ["packaging==26.0"],
-    files = "^(sync|test_sync)\\.py$",
+    entry = "uv run --locked --no-build --script test_sync.py",
+    language = "system",
+    files = "^(sync|test_sync)\\.py(\\.lock)?$",
     pass_filenames = false,
   },
 ]

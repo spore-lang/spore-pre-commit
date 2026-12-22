@@ -1,3 +1,7 @@
+# /// script
+# requires-python = ">=3.13"
+# dependencies = ["packaging>=24.0"]
+# ///
 from __future__ import annotations
 
 import json
