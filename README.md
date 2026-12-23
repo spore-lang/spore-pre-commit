@@ -27,7 +27,7 @@ release appears on PyPI:
 ```yaml
 repos:
   - repo: https://github.com/spore-lang/spore-pre-commit
-    rev: v0.0.3
+    rev: v0.0.1-alpha.2
     hooks:
       - id: spore-format
       - id: spore-check
