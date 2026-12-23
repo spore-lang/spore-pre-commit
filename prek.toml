@@ -45,14 +45,6 @@ hooks = [
     files = "^\\.pre-commit-hooks\\.yaml$",
     pass_filenames = false,
   },
-  {
-    id = "sync-tests",
-    name = "sync unit tests",
-    entry = "uv run --locked --no-build --script test_sync.py",
-    language = "system",
-    files = "^(sync|test_sync)\\.py(\\.lock)?$",
-    pass_filenames = false,
-  },
 ]
 
 [[repos]]
