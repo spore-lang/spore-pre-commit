@@ -1,6 +1,6 @@
 [project]
 name = "spore-pre-commit"
-version = "0.0.3"
+version = "0.0.1a1"
 description = "Pre-commit mirror for spore-lang."
 readme = "README.md"
 requires-python = ">=3.13"
@@ -15,7 +15,7 @@ classifiers = [
   "Programming Language :: Python :: 3.13",
   "Topic :: Software Development :: Build Tools",
 ]
-dependencies = ["spore-lang==0.0.3"]
+dependencies = ["spore-lang==0.0.1a1"]
 
 [project.urls]
 Homepage = "https://github.com/spore-lang/spore-pre-commit"
