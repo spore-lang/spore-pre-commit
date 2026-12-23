@@ -12,11 +12,15 @@ PyPI release:
 3. This README updates the example `rev` to the latest mirrored tag.
 
 `sync.py` is the only automation entrypoint. The GitHub Actions workflow runs it
-on pushes to `main`, on a schedule, and on demand. When a new stable
-`spore-lang` release appears on PyPI, the script only updates tracked version
-references in this repository, creates the corresponding mirror commit,
-refreshes alias tags `vX` and `vX.Y`, pushes immutable tag `vX.Y.Z`, and
-opens a GitHub release that points back to the mirrored PyPI release.
+on pushes to `main`, on a schedule, and on demand. When a new `spore-lang`
+release appears on PyPI:
+
+- **Stable releases** (`X.Y.Z`) update tracked version references on `main`,
+  refresh moving alias tags `vX` and `vX.Y`, push immutable tag `vX.Y.Z`, and
+  publish a latest GitHub release pointing back to PyPI.
+- **Pre-releases** (`X.Y.ZaN` / `bN` / `rcN`, such as `0.0.1a1`) create an
+  immutable SemVer-aligned tag (`v0.0.1-alpha.1`) and GitHub pre-release
+  without modifying `main` or moving `vX`/`vX.Y` alias tags.
 
 ## Usage
 
@@ -46,7 +50,8 @@ requirement. The current mirror requires Python 3.13 or newer.
   from GitHub tags in the `spore` repo.
 - Automated sync only bumps this repository's version references; it does not
   rewrite hooks automatically.
-- Mirror tags are cut only for stable upstream releases.
+- Mirror tags cover both stable releases (moving `main`, `vX`, and `vX.Y`) and
+  active pre-releases (immutable SemVer tag such as `v0.0.1-alpha.1` only).
 - Moving alias tags `vX` and `vX.Y` are refreshed to the latest mirrored patch
   release.
 - Automated update commits use `🔄 chore: mirror spore-lang vX.Y.Z`.
