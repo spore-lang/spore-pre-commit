@@ -1,4 +1,4 @@
-name: Sync mirrored releases
+name: CD - Sync
 
 on:
   push:
@@ -11,7 +11,7 @@ on:
 permissions: {}
 
 concurrency:
-  group: sync-${{ github.ref }}
+  group: cd-sync-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
