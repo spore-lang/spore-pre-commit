@@ -1,2 +1,5 @@
+[default]
+extend-ignore-re = ["re-actors/alls-green"]
+
 [default.extend-words]
 arbitre = "arbitre"
